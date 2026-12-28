@@ -109,6 +109,7 @@ class AvailsWorkbook:
         self.rows = []
         self.sheet_paths = {}
         self.targets = {}
+        self._patched_sheets = {}
         for sheet in book.findall('s:sheets/s:sheet', NS):
             target = relationships.get(sheet.get(RID), '')
             path = target.lstrip('/') if target.startswith('/') else posixpath.normpath(posixpath.join('xl', target))
@@ -210,7 +211,12 @@ class AvailsWorkbook:
                     changes.setdefault(self.sheet_paths[row['_sheet']], {})[reference] = row[field].upper()
         members = dict(self.members)
         for path, values in changes.items():
-            members[path] = patch_cells(members[path], values)
+            signature = tuple(values.items())
+            cached = self._patched_sheets.get(path)
+            if cached is None or cached[0] != signature:
+                cached = signature, patch_cells(members[path], values)
+                self._patched_sheets[path] = cached
+            members[path] = cached[1]
         temp_name = None
         try:
             with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as stream:

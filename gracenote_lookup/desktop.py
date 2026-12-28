@@ -3,6 +3,7 @@ import csv
 from copy import deepcopy
 from pathlib import Path
 from threading import Event
+from time import monotonic
 
 from PySide6.QtCore import QThread, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -37,6 +38,21 @@ class LookupWorker(QThread):
         self.stop_requested = Event()
         self.answer = ""
         self.fill_requested = Event()
+        self.latest_rows = None
+        self.rows_pending = False
+        self.last_rows_at = float('-inf')
+
+    def publish_rows(self, rows):
+        self.latest_rows = rows
+        self.rows_pending = True
+        if monotonic() - self.last_rows_at >= 0.25:
+            self.flush_rows()
+
+    def flush_rows(self):
+        if self.rows_pending:
+            self.rows.emit(deepcopy(self.latest_rows))
+            self.last_rows_at = monotonic()
+            self.rows_pending = False
 
     def respond(self, answer=""):
         self.answer = answer
@@ -59,14 +75,18 @@ class LookupWorker(QThread):
         runtime.log = self.message.emit
         runtime.ask = self.ask
         runtime.progress = self.progress.emit
-        runtime.rows = lambda rows: self.rows.emit(deepcopy(rows))
+        runtime.rows = self.publish_rows
         runtime.await_login = self.await_login
         try:
             from .automation import main
-            self.result.emit(main(self.config))
+            result = main(self.config)
+            self.flush_rows()
+            self.result.emit(result)
         except RunCancelled:
+            self.flush_rows()
             self.stopped.emit()
         except Exception as exc:
+            self.flush_rows()
             self.failed.emit(str(exc))
         finally:
             # Do not retain deleted Qt signal receivers between runs.
@@ -75,6 +95,7 @@ class LookupWorker(QThread):
             runtime.progress = lambda current, total: None
             runtime.rows = lambda rows: None
             runtime.await_login = None
+            self.latest_rows = None
 
     def await_login(self, browser):
         self.prompt.emit('Sign in to Gracenote in Chrome. The app continues automatically once you are signed in. '
@@ -264,6 +285,12 @@ class MainWindow(QMainWindow):
     def choose_input(self):
         filename, _ = QFileDialog.getOpenFileName(self, "Choose avails workbook or episode CSV", str(Path.home()), "Supported files (*.xlsx *.csv)")
         if filename:
+            self.output_path = None
+            self.open_output.setEnabled(False)
+            self.open_report.setEnabled(False)
+            self.progress.setRange(0, 1)
+            self.progress.setValue(0)
+            self.log.clear()
             self.input.setText(filename)
             path = Path(filename)
             self.output.setText(str(path.with_name(path.stem + "_with_tms_ids" + path.suffix.lower())))
@@ -273,6 +300,7 @@ class MainWindow(QMainWindow):
                 self.status.setText(f"Ready · {len(self.all_rows)} rows loaded." + (f" {blanks} blank ID cells to look up." if blanks else ""))
             except Exception as exc:
                 self.update_rows([])
+                self.status.setText('Could not load this file · choose a supported avails workbook or episode CSV.')
                 QMessageBox.warning(self, "Check your input file", str(exc))
 
     def choose_output(self):
@@ -431,6 +459,7 @@ class MainWindow(QMainWindow):
                         not _value_is_one(row.get('EpisodeTMSID')) and not _value_is_one(row.get('SeriesTMSID')))
             rows = [r for r in rows if needs_review(r)]
         shown = rows[:500]
+        self.table.setUpdatesEnabled(False)
         self.table.setRowCount(len(shown))
         for index, row in enumerate(shown):
             values = [row.get('MovieTitle') or row.get('SeriesTitle', ''), row.get('EpisodeTitle', ''),
@@ -441,6 +470,7 @@ class MainWindow(QMainWindow):
                 location = f"{row['_sheet']} · row {row['_row']}\n" if '_sheet' in row else ''
                 item.setToolTip(location + value)
                 self.table.setItem(index, col, item)
+        self.table.setUpdatesEnabled(True)
         suffix = " · showing first 500; output includes every row" if len(rows) > 500 else ""
         self.row_count.setText(f"Results · {len(rows)} rows{suffix}")
 

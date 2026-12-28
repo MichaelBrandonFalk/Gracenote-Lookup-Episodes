@@ -47,7 +47,7 @@ def handled(row):
 
 def episode_key(row):
     return (normalize_text(row["SeriesTitle"]), canonicalize_title_for_match(row["EpisodeTitle"]),
-            normalize_season_value(row.get("Season")) or "1",
+            normalize_season_value(row.get("Season")),
             normalize_season_value(row.get("EpisodeNumber")),
             normalize_season_value(row.get("Part")))
 

@@ -2,14 +2,14 @@
 import re
 from urllib.parse import parse_qs, urlparse
 
-from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException
+from selenium.common.exceptions import NoSuchElementException, StaleElementReferenceException, TimeoutException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
 from .matching import canonicalize_title_for_match, extract_tms_id, normalize_season_value
-from .pagination import collect_pages, snapshot, wait_ready, PaginationError
+from .pagination import collect_pages, snapshot, wait_ready, PaginationError, SnapshotUnavailable
 from .runtime import runtime
 
 BASE_URL = "https://gracenoteview.com"
@@ -126,10 +126,22 @@ for (const el of document.querySelectorAll('label,button,[role="button"],span'))
 }
 return controls;
 """
-        for control in self.driver.execute_script(script):
+        # React may replace all filter elements after each click. Reacquire
+        # controls, and wait for confirmation before clicking another filter.
+        for _ in range(6):
+            controls = self.driver.execute_script(script)
+            control = next((c for c in controls
+                            if bool(c['selected']) != (prefix == 'SH' and c['name'] == 'SERIES')), None)
+            if control is None:
+                return
             desired = prefix == 'SH' and control['name'] == 'SERIES'
-            if bool(control['selected']) != desired:
-                control['element'].click()
+            control['element'].click()
+            self.wait(lambda d: any(c['name'] == control['name'] and bool(c['selected']) == desired
+                                   for c in d.execute_script(script)),
+                      f'Program type filter {control["name"]} did not update')
+        if any(bool(c['selected']) != (prefix == 'SH' and c['name'] == 'SERIES')
+               for c in self.driver.execute_script(script)):
+            raise PaginationError('Program type filters did not settle. Please retry the search.')
 
     def verify_series(self, title, expected_id=None):
         def confirmed(driver):
@@ -143,8 +155,10 @@ return controls;
         return self.selected_id()
 
     def search(self, title, prefix='SH', year=''):
-        search = self.open_programs()
+        self.open_programs()
         self.configure_type_filters(prefix)
+        search = self.wait(lambda d: EC.element_to_be_clickable(
+            (By.CSS_SELECTOR, "input[placeholder='Enter Program by Name']"))(d))
         # Movies remain unfiltered so Film AND TV Movie results are returned.
         search.click()
         search.send_keys(Keys.COMMAND if __import__('sys').platform == 'darwin' else Keys.CONTROL, "a")
@@ -160,7 +174,7 @@ return controls;
             return options if any(o.find_elements(By.CSS_SELECTOR, ".program-tmsid") for o in options) else False
         try:
             options = self.wait(results, "No program search results appeared")
-        except Exception:
+        except TimeoutException:
             return []  # Second pass gives the user a chance to select manually.
         exact = []
         for option in options:
@@ -227,10 +241,10 @@ return controls;
         self.wait(lambda d: d.find_elements(By.CSS_SELECTOR, ".select-search__input"))
 
     def season_options(self):
-        self.open_episodes()
         identifier = self.selected_id()
         if identifier in self.seasons_cache:
             return self.seasons_cache[identifier]
+        self.open_episodes()
         picker = self.wait(lambda d: EC.element_to_be_clickable((By.CSS_SELECTOR, ".select-search__input"))(d))
         picker.click()
         try:
@@ -262,12 +276,14 @@ return controls;
                 raise PaginationError(f'Cannot uniquely select {label}')
             matches[0].click()
             self.wait(lambda d: (d.find_element(By.CSS_SELECTOR, '.select-search__input').get_attribute('value') or '').strip() == label)
-            def refreshed(driver):
-                try:
-                    return snapshot(driver).signature != old_signature
-                except PaginationError:
-                    return False
-            self.wait(refreshed, 'Episode rows did not refresh for the selected season')
+            def refreshed():
+                page = snapshot(self.driver)
+                # The picker and count can update before the response rows.
+                # Empty loading frames are not a new season catalog.
+                if not page.episodes or page.signature == old_signature:
+                    raise SnapshotUnavailable('Waiting for selected season rows')
+                return page
+            return wait_ready(refreshed, self.timeout)
         return wait_ready(lambda: snapshot(self.driver), self.timeout)
 
     def catalog(self, season):
@@ -280,4 +296,7 @@ return controls;
         return self.catalogs[key]
 
     def all_episodes(self):
-        return tuple(ep for number, label in self.season_options() for ep in self.catalog(number))
+        key = self.selected_id(), None
+        if key not in self.catalogs:
+            self.catalogs[key] = tuple(ep for number, label in self.season_options() for ep in self.catalog(number))
+        return self.catalogs[key]

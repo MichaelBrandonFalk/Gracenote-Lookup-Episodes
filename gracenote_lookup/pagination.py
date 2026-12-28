@@ -137,7 +137,7 @@ def ready(page):
     return len(page.episodes) == (hi - lo + 1 if total else 0)
 
 
-def wait_ready(read, timeout=15):
+def wait_ready(read, timeout=15, allow_empty=True):
     end = time.monotonic() + timeout
     last_signature = None
     while time.monotonic() < end:
@@ -149,9 +149,10 @@ def wait_ready(read, timeout=15):
             time.sleep(0.25)
             continue
         key = (page.marker, page.signature)
-        if ready(page) and key == last_signature:
+        complete = ready(page) and (allow_empty or bool(page.episodes))
+        if complete and key == last_signature:
             return page
-        last_signature = key if ready(page) else None
+        last_signature = key if complete else None
         time.sleep(0.25)
     raise PaginationError("Episode rows did not finish loading. Scan is incomplete.")
 
@@ -174,6 +175,10 @@ def move(before, direction, read, click, timeout=15):
             time.sleep(0.25)
             continue
         lo, hi, total = page.bounds
+        if total == 0 and not page.episodes:
+            stable = None
+            time.sleep(0.25)
+            continue
         if total != old_total:
             raise PaginationError("Episode count changed while paging. Please rerun.")
         advanced = lo == old_hi + 1 if direction == "next" else hi == old_lo - 1
@@ -189,7 +194,9 @@ def move(before, direction, read, click, timeout=15):
 
 
 def collect_pages(read, click, log=lambda text: None, timeout=15):
-    page = wait_ready(read, timeout)
+    # An empty initial frame may be the table's pre-response loading state.
+    # Never cache it as a completed catalog for every row in this series.
+    page = wait_ready(read, timeout, allow_empty=False)
     visited = set()
     while page.bounds[0] > 1:
         if page.marker in visited:
@@ -211,6 +218,9 @@ def collect_pages(read, click, log=lambda text: None, timeout=15):
         page = move(page, "next", read, click, timeout)
     if len(collected) != page.bounds[2]:
         raise PaginationError("Scanned row count differs from the site's total.")
+    ids = [ep.tms_id for ep in collected if ep.tms_id]
+    if len(ids) != len(set(ids)):
+        raise PaginationError("Episode IDs repeated across table rows. Scan needs review.")
     return tuple(collected)
 
 
@@ -231,8 +241,9 @@ def match_episode(title, episodes, normalize, episode_number="", part=""):
         return ids.pop(), ""
     if exact:
         return "", "Exact title has multiple IDs or a missing ID; manual verification needed"
-    ranked = sorted(episodes, key=lambda ep: SequenceMatcher(None, target, normalize(ep.title)).ratio(), reverse=True)
-    if ranked and SequenceMatcher(None, target, normalize(ranked[0].title)).ratio() >= 0.65:
-        best = ranked[0]
+    best = max(((SequenceMatcher(None, target, normalize(ep.title)).ratio(), ep) for ep in episodes),
+               key=lambda candidate: candidate[0], default=(0, None))
+    if best[0] >= 0.65:
+        best = best[1]
         return "", f"No exact title match. Review suggestion: {best.title} ({best.tms_id})"
     return "", "Episode not found after scanning all pages; manual verification needed"

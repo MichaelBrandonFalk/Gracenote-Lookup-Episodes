@@ -8,6 +8,10 @@ class RunCancelled(BaseException):
     """Bypass legacy broad Exception handlers when the user stops a run."""
 
 
+class CheckpointError(Exception):
+    """Saving failed; stop rather than misreporting a browser selection error."""
+
+
 @dataclass
 class Runtime:
     log: object = builtins.print
