@@ -9,7 +9,7 @@ from .avails import AvailsWorkbook
 from .browser import BASE_URL, GracenoteBrowser
 from .matching import canonicalize_title_for_match, normalize_season_value, valid_id
 from .pagination import match_episode, PaginationError
-from .runtime import runtime, RunCancelled
+from .runtime import runtime, RunCancelled, CheckpointError
 from .sign_in import finish_sign_in
 
 
@@ -44,12 +44,18 @@ def main(settings, browser_factory=None):
     processed = set()
 
     def checkpoint():
-        book.write(output)
+        try:
+            book.write(output)
+        except Exception as exc:
+            raise CheckpointError(f'Could not save results to {output}: {exc}') from exc
         runtime.rows(book.rows)
         runtime.progress(len(processed), len(pending))
 
     def process(browser, key, rows, manual):
         runtime.check()
+        rows = [row for row in rows if book.pending(row)]
+        if not rows:
+            return True
         kind = key[0]
         title = rows[0]['MovieTitle'] or rows[0]['SeriesTitle']
         runtime.log(f'Looking up {kind}: {title} · {len(rows)} rows')
@@ -94,11 +100,15 @@ def main(settings, browser_factory=None):
                 processed.add((row['_sheet'], row['_row']))
                 checkpoint()
             return True
+        except CheckpointError:
+            raise
         except Exception as exc:
             runtime.log(f'{kind} needs attention: {exc}')
             for row in rows:
                 if book.pending(row):
                     row['Notes'] = f'{kind} needs review: {exc}'
+                if manual:
+                    processed.add((row['_sheet'], row['_row']))
             checkpoint()
             return manual
 

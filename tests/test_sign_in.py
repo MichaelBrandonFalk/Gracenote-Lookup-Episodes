@@ -1,11 +1,13 @@
 import unittest
 from threading import Event
+from unittest.mock import patch
 
 from selenium.webdriver.common.by import By
 
 from gracenote_lookup.browser import BASE_URL, LOGIN_CLIENT, LOGIN_HOST, GracenoteBrowser, SignInError
 from gracenote_lookup.runtime import runtime
 from gracenote_lookup.sign_in import finish_sign_in
+from gracenote_lookup.pagination import Episode, Snapshot
 
 
 class Element:
@@ -116,8 +118,13 @@ class SignInTests(unittest.TestCase):
     def test_movie_search_clears_all_type_filters_including_series(self):
         driver = Driver()
         clicked = []
-        controls = [{'name': name, 'selected': selected, 'element': Element(lambda n=name: clicked.append(n))}
+        controls = [{'name': name, 'selected': selected}
                     for name, selected in [('SERIES', True), ('FILM', True), ('TV MOVIE', False)]]
+        def toggle(control):
+            clicked.append(control['name'])
+            control['selected'] = not control['selected']
+        for control in controls:
+            control['element'] = Element(lambda c=control: toggle(c))
         driver.execute_script = lambda script: controls
         GracenoteBrowser(driver).configure_type_filters('MV')
         self.assertEqual(clicked, ['SERIES', 'FILM'])
@@ -126,3 +133,52 @@ class SignInTests(unittest.TestCase):
         controls[1]['selected'] = False
         GracenoteBrowser(driver).configure_type_filters('SH')
         self.assertEqual(clicked, ['SERIES'])
+
+    def test_all_seasons_catalog_is_cached_without_reopening_controls(self):
+        browser = GracenoteBrowser(Driver())
+        browser.selected_id = lambda: 'SH000000000001'
+        with patch.object(browser, 'season_options', return_value=[('1', 'Season 1')]) as options:
+            with patch.object(browser, 'catalog', return_value=(Episode('Pilot', 'EP000000000001'),)) as catalog:
+                first = browser.all_episodes()
+                self.assertIs(browser.all_episodes(), first)
+        options.assert_called_once()
+        catalog.assert_called_once_with('1')
+
+    def test_type_filters_are_reacquired_after_react_replaces_elements(self):
+        driver = Driver()
+        states = {'FILM': True, 'SERIES': True, 'TV MOVIE': True}
+        generation = 0
+        def controls(script):
+            def toggle(name, created):
+                nonlocal generation
+                self.assertEqual(created, generation, 'Attempted to click a replaced filter element')
+                states[name] = not states[name]
+                generation += 1
+            return [{'name': name, 'selected': selected,
+                     'element': Element(lambda n=name, g=generation: toggle(n, g))}
+                    for name, selected in states.items()]
+        driver.execute_script = controls
+        GracenoteBrowser(driver).configure_type_filters('MV')
+        self.assertEqual(states, {'FILM': False, 'SERIES': False, 'TV MOVIE': False})
+
+    def test_season_change_does_not_cache_transient_empty_rows(self):
+        driver = Driver()
+        browser = GracenoteBrowser(driver)
+        class Picker(Element):
+            label = 'Season 1'
+            def get_attribute(self, name): return self.label
+        picker = Picker()
+        class Option(Element):
+            text = 'Season 2'
+            def click(self): picker.label = self.text
+        driver.find_element = lambda *args: picker
+        driver.find_elements = lambda *args: [Option()]
+        browser.open_episodes = lambda: None
+        browser.season_options = lambda: [('1', 'Season 1'), ('2', 'Season 2')]
+        old = Snapshot('1 - 1 of 1', (Episode('Old', 'EP000000000001'),))
+        empty = Snapshot('0 - 0 of 0', ())
+        new = Snapshot('1 - 1 of 1', (Episode('New', 'EP000000000002'),))
+        frames = [old, old, empty, empty, new, new]
+        with patch('gracenote_lookup.browser.snapshot', side_effect=frames):
+            with patch('gracenote_lookup.pagination.time.sleep'):
+                self.assertEqual(browser.select_season('2'), new)

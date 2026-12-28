@@ -74,6 +74,12 @@ class CsvTests(unittest.TestCase):
         merge_existing(rows, previous)
         self.assertEqual(rows[0]['EpisodeTMSID'], '')
 
+    def test_resume_does_not_treat_unknown_season_as_season_one(self):
+        rows = [row(Season='')]
+        previous = [row(Season='1', EpisodeTMSID='EP000000000001')]
+        merge_existing(rows, previous)
+        self.assertEqual(rows[0]['EpisodeTMSID'], '')
+
 
 if __name__ == '__main__':
     unittest.main()

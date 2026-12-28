@@ -7,11 +7,11 @@ from selenium import webdriver
 
 from .browser import BASE_URL, GracenoteBrowser
 from .csv_io import read_csv, write_csv
-from .matching import (canonicalize_title_for_match, extract_tms_id, group_key,
+from .matching import (canonicalize_title_for_match, group_key,
                        handled, merge_existing, normalize_season_value, valid_id,
-                       _value_is_one, _value_means_done)
+                       _value_is_one)
 from .pagination import match_episode, PaginationError
-from .runtime import runtime, RunCancelled
+from .runtime import runtime, RunCancelled, CheckpointError
 from .sign_in import finish_sign_in
 
 DEFAULTS = {
@@ -57,20 +57,32 @@ def main(config=None, browser_factory=None):
         groups.setdefault(group_key(episode), []).append(episode)
     driver = None
     deferred = []
-    processed = 0
+    processed = set()
 
     def checkpoint():
-        write_csv(output, episodes, fields)
+        try:
+            write_csv(output, episodes, fields)
+        except Exception as exc:
+            raise CheckpointError(f'Could not save results to {output}: {exc}') from exc
         runtime.rows(episodes)
 
+    def mark_processed(rows):
+        processed.update(id(row) for row in rows)
+        runtime.progress(len(processed), len(pending))
+
     def process_group(browser, key, rows, manual):
-        nonlocal processed
         runtime.check()
+        # A browser failure can defer a partially completed group. Never
+        # overwrite IDs already saved by its automatic pass.
+        rows = [row for row in rows if not handled(row)]
+        if not rows:
+            return True
         title = rows[0]['SeriesTitle']
         if not title:
             for row in rows:
                 row['Notes'] = 'Series title is empty'
             checkpoint()
+            mark_processed(rows)
             return True
         identifier = key[1] or choices.get(key[0], '')
         runtime.log(f'Looking up {title} · {len(rows)} episode rows')
@@ -81,6 +93,7 @@ def main(config=None, browser_factory=None):
                     row['EpisodeTMSID'] = '1'
                     row['Notes'] = 'Skipped series by user'
                 checkpoint()
+                mark_processed(rows)
                 return True
             if not identifier:
                 for row in rows:
@@ -97,7 +110,7 @@ def main(config=None, browser_factory=None):
                     if not row['EpisodeTitle']:
                         row['Notes'] = 'Episode title is empty'
                     else:
-                        catalog = (browser.all_episodes() if settings['ignore_season_search'] else
+                        catalog = (browser.all_episodes() if settings['ignore_season_search'] or not row['Season'] else
                                    browser.catalog(normalize_season_value(row['Season']) or '1'))
                         row['EpisodeTMSID'], row['Notes'] = match_episode(
                             row['EpisodeTitle'], catalog, canonicalize_title_for_match,
@@ -106,15 +119,18 @@ def main(config=None, browser_factory=None):
                     row['EpisodeTMSID'] = ''
                     row['Notes'] = f'Pagination needs review: {exc}'
                 checkpoint()
-                processed += 1
-                runtime.progress(processed, len(pending))
+                mark_processed([row])
             return True
+        except CheckpointError:
+            raise
         except Exception as exc:
             runtime.log(f'Series needs attention: {exc}')
             for row in rows:
                 if not handled(row):
                     row['Notes'] = f'Series needs review: {exc}'
             checkpoint()
+            if manual:
+                mark_processed(rows)
             return manual  # Automatic failures also get a manual second pass.
 
     try:

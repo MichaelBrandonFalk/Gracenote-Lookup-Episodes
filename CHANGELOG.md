@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.2 — 2026-12-28
+
+- Preserve completed CSV IDs when a partially processed series needs a manual retry. Count each row once in progress, including skipped rows and rows with empty series titles.
+- Search all available seasons for CSV rows with a blank season. Resume no longer treats unknown seasons as season 1.
+- Wait through empty loading frames during initial table loads, page transitions and season changes. Reject overlapping pagination rows with repeated episode IDs instead of accepting an incomplete catalog.
+- Reacquire program-type filters after each React update and confirm their state before continuing. Reacquire the search input after changing filters.
+- Stop immediately on a failed workbook or CSV checkpoint and report a save error; do not reinterpret it as a browser error or start a manual retry.
+- Limit UI result snapshots to four per second, always flushing the final state on completion, stop or error. Retain per-row disk checkpoints and immutable snapshots.
+- Cache combined season catalogs and unchanged worksheet patches. Find fuzzy suggestions without sorting the full catalog.
+- Reset old output buttons, progress and activity when a new input file is selected.
+- Add 17 regression tests for the above cases, including real Qt worker signals, saved snapshot isolation and file selection state.
+
 ## 2.0.1 — 2026-10-02
 
 - Detect successful Chrome sign-in automatically and click the Programs sidebar link, including when Gracenote lands on Schedules. Remove the desktop login Continue requirement.

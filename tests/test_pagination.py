@@ -107,6 +107,31 @@ class PaginationTests(unittest.TestCase):
         self.assertEqual(identifier, '')
         self.assertIn('suggestion', note)
 
+    def test_overlapping_pages_do_not_masquerade_as_complete_scan(self):
+        pages = [self.page(1, 2, 4, next=1), self.page(3, 4, 4, previous=-1)]
+        pages[1].episodes = (pages[0].episodes[-1], pages[1].episodes[-1])
+        index = 0
+        def click(direction):
+            nonlocal index
+            index += direction
+        with self.assertRaisesRegex(PaginationError, 'repeated'):
+            collect_pages(lambda: pages[index], click)
+
+    def test_initial_empty_loading_table_is_not_a_completed_catalog(self):
+        loaded = self.page(1, 1, 1)
+        frames = [Snapshot('0 - 0 of 0', ()), Snapshot('0 - 0 of 0', ()), loaded, loaded]
+        self.assertEqual(collect_pages(lambda: frames.pop(0), lambda control: None), loaded.episodes)
+        with self.assertRaisesRegex(PaginationError, 'incomplete'):
+            collect_pages(lambda: Snapshot('0 - 0 of 0', ()), lambda control: None, timeout=1)
+
+    def test_empty_loading_frame_during_page_transition_is_retried(self):
+        before = self.page(1, 2, 4, next='next')
+        after = self.page(3, 4, 4)
+        frames = [Snapshot('0 - 0 of 0', ()), after, after]
+        clicks = []
+        self.assertEqual(move(before, 'next', lambda: frames.pop(0), clicks.append), after)
+        self.assertEqual(clicks, ['next'])
+
 
 if __name__ == '__main__':
     unittest.main()

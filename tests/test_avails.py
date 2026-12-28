@@ -4,11 +4,12 @@ import zipfile
 from pathlib import Path
 from threading import Event
 from xml.sax.saxutils import escape
+from unittest.mock import patch
 
 from gracenote_lookup.automation import main
 from gracenote_lookup.avails import AvailsWorkbook, CELL, attribute, patch_cells
 from gracenote_lookup.pagination import Episode, PaginationError
-from gracenote_lookup.runtime import runtime, RunCancelled
+from gracenote_lookup.runtime import runtime, RunCancelled, CheckpointError
 
 NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 
@@ -175,6 +176,37 @@ class AvailsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             AvailsWorkbook(self.source).write(self.source)
         self.assertEqual(self.source.read_bytes(), self.before)
+
+    def test_failed_save_does_not_start_manual_retry(self):
+        original = AvailsWorkbook.write
+        calls = 0
+        def fail_second_save(book, filename):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError('disk full')
+            return original(book, filename)
+        browser = Browser()
+        with patch.object(AvailsWorkbook, 'write', fail_second_save):
+            with self.assertRaisesRegex(CheckpointError, 'disk full'):
+                self.lookup(browser)
+        self.assertEqual(calls, 2)
+        self.assertEqual(len(browser.calls), 1)
+        self.assertEqual(AvailsWorkbook(self.output).members, self.original)
+
+    def test_unchanged_worksheet_patches_are_reused_between_checkpoints(self):
+        book = AvailsWorkbook(self.source)
+        book.rows[0]['MovieTMSID'] = 'MV000000000001'
+        with patch('gracenote_lookup.avails.patch_cells', wraps=patch_cells) as patched:
+            book.write(self.output)
+            book.write(self.output)
+            self.assertEqual(patched.call_count, 1)
+            book.rows[2]['SeriesTMSID'] = 'SH000000000001'
+            book.write(self.output)
+            self.assertEqual(patched.call_count, 2)
+        saved = AvailsWorkbook(self.output)
+        self.assertEqual(saved.rows[0]['MovieTMSID'], 'MV000000000001')
+        self.assertEqual(saved.rows[2]['SeriesTMSID'], 'SH000000000001')
 
 
 if __name__ == '__main__':

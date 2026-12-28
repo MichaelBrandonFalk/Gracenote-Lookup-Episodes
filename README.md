@@ -13,7 +13,7 @@ The current app is ad-hoc signed, not Apple notarized. macOS may ask you to allo
 
 ## Use the app
 
-1. Download the ZIP, unzip it, and open **Gracenote Episode Lookup v2.0.1.app**.
+1. Download the ZIP, unzip it, and open **Gracenote Episode Lookup v2.0.2.app**.
 2. Choose an avails `.xlsx` workbook or episode `.csv` and a different output location of the same file type.
 3. Click **Start lookup** and sign in in Chrome. The app detects successful sign-in and clicks **Programs** automatically, even if Gracenote lands on Schedules.
 4. When multiple programs share a title, select the correct movie or series in Chrome and continue, or skip it.
@@ -52,7 +52,7 @@ The accompanying `OUTPUT_lookup_report.csv` records sheet name, physical row num
 | --- | --- |
 | `SeriesTitle` | Required series name. Aliases include `Series Title`, `Series`, and `Show`. |
 | `EpisodeTitle` | Required episode name. Aliases include `Episode Title`, `Title`, and `Episode`. |
-| `Season` | Defaults to 1 when blank. Supports `Season 01`, `S1`, and `No Season`. |
+| `Season` | Searches all available seasons when blank. Supports `Season 01`, `S1`, and `No Season`. |
 | `EpisodeNumber` | Optional number within the season; helps distinguish repeated titles. |
 | `Part` | Optional part number, such as `1` or `1 of 2`. |
 | `SeriesTMSID` | Optional known `SH` ID. A series ID alone does not skip an unfinished episode. |
@@ -63,11 +63,13 @@ Other columns and input row order are preserved. The app reads UTF-8 CSVs with o
 
 ## Matching, pagination, and resume
 
-The app scans a season once per run and reuses its complete catalog for later episode rows. It returns to page 1 before collecting every page, clicks only the arrow associated with the episode table, and waits for both the page range and rows to refresh. A stalled or incomplete scan is recorded in Notes rather than reported as a completed search.
+The app scans a season once per run and reuses its complete catalog for later episode rows. It returns to page 1 before collecting every page, clicks only the arrow associated with the episode table, and waits for both the page range and rows to refresh. Empty loading frames are retried, and overlapping pages with repeated episode IDs are rejected. A stalled or incomplete scan is recorded in Notes rather than reported as a completed search.
 
 Only unique exact normalized title matches receive an ID automatically. Case, punctuation, accents, and trailing articles such as `Pilot, The` are normalized. Fuzzy matches become review suggestions. Repeated titles with different IDs require an episode number, part number, or manual verification. Title and number matches that remain ambiguous are left blank.
 
 **Resume from existing output** preserves completed rows and explicit `1` markers. Input IDs take precedence. Conflicting previous IDs are not reused. Each run backs up an existing output before writing, and each checkpoint uses an atomic replacement. Series choices and catalogs are held in memory for the current run; login credentials are entered directly into Chrome.
+
+Disk checkpoints remain per row. Result-table refreshes are grouped to keep large batches responsive, with a final refresh on completion, stop or error. Save failures stop the run with an explicit error. See the [v2.0.2 audit](docs/audit_v2_0_2.md) for the fixed cases and remaining validation limits.
 
 ## Development
 
