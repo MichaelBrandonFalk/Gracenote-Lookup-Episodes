@@ -16,7 +16,7 @@ Reviewed desktop state and worker signals, CSV and workbook resume, per-row savi
 
 ## Performance changes
 
-- Group UI snapshots at a 250 ms interval and always flush the final snapshot before completion, stop or error. The synthetic 3,000-row test sends 100 immediate updates and requires only two full snapshots; both remain immutable. Disk saves are still per row.
+- Group UI snapshots at a 250 ms interval and always flush the final snapshot before completion, stop or error. Cheap row copies retain the last saved values between refreshes. The synthetic 3,000-row test sends 100 immediate updates and requires only two full snapshots; both remain immutable. An additional disk-failure case confirms that unsaved changes do not appear in the final snapshot. Disk saves are still per row.
 - Reuse unchanged patched worksheets across saves while retaining the original workbook bytes for all other content.
 - Cache the combined all-season catalog so later rows do not reopen the season picker or rebuild its tuple.
 - Select the best fuzzy suggestion in one pass instead of sorting all candidates. Suggestions still never assign IDs.
@@ -24,7 +24,7 @@ Reviewed desktop state and worker signals, CSV and workbook resume, per-row savi
 
 ## Verification and limits
 
-The suite contains 58 tests, including 16 new regressions. The source app's offscreen check exercises the Qt event loop, CSV/XLSX workers, Clear, Settings and the native Keychain backend import using a synthetic credential store. The release workflow also runs the actual frozen app's self-test.
+The suite contains 59 tests, including 17 new regressions. The source app's offscreen check exercises the Qt event loop, CSV/XLSX workers, Clear, Settings and the native Keychain backend import using a synthetic credential store. The release workflow also runs the actual frozen app's self-test.
 
 Browser regressions use deterministic driver fixtures. The authenticated site controls were last inspected on October 2, 2026; this audit does not claim a new complete authenticated lookup in the packaged Chrome window. A genuinely empty season is reported for review rather than cached as complete, because its empty table cannot be distinguished reliably from the site's loading frame.
 

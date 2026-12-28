@@ -43,7 +43,11 @@ class LookupWorker(QThread):
         self.last_rows_at = float('-inf')
 
     def publish_rows(self, rows):
-        self.latest_rows = rows
+        # The workflow mutates row dictionaries before its next disk save.
+        # Capture saved scalar values cheaply now, so a later failed save
+        # cannot leak unsaved IDs into the final displayed checkpoint.
+        # Workbook reference/blank-field metadata is fixed for the run.
+        self.latest_rows = [row.copy() for row in rows]
         self.rows_pending = True
         if monotonic() - self.last_rows_at >= 0.25:
             self.flush_rows()

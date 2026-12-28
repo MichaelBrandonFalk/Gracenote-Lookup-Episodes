@@ -80,6 +80,22 @@ class DesktopTests(unittest.TestCase):
             self.assertFalse(window.log.toPlainText())
             self.assertEqual(len(window.all_rows), 1)
 
+    def test_failed_save_does_not_display_subsequent_unsaved_values(self):
+        worker = LookupWorker({})
+        snapshots = []
+        worker.rows.connect(snapshots.append)
+        def lookup(config):
+            rows = [{'Notes': 'first checkpoint'}]
+            runtime.rows(rows)
+            rows[0]['Notes'] = 'last saved checkpoint'
+            runtime.rows(rows)
+            rows[0]['Notes'] = 'unsaved change'
+            raise OSError('disk full')
+        with patch('gracenote_lookup.automation.main', side_effect=lookup):
+            with patch('gracenote_lookup.desktop.monotonic', return_value=0):
+                worker.run()
+        self.assertEqual(snapshots[-1][0]['Notes'], 'last saved checkpoint')
+
 
 if __name__ == '__main__':
     unittest.main()

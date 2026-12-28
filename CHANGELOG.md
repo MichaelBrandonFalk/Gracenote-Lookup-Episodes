@@ -10,7 +10,7 @@
 - Limit UI result snapshots to four per second, always flushing the final state on completion, stop or error. Retain per-row disk checkpoints and immutable snapshots.
 - Cache combined season catalogs and unchanged worksheet patches. Find fuzzy suggestions without sorting the full catalog.
 - Reset old output buttons, progress and activity when a new input file is selected.
-- Add 16 regression tests for the above cases, including real Qt worker signals and file selection state.
+- Add 17 regression tests for the above cases, including real Qt worker signals, saved snapshot isolation and file selection state.
 
 ## 2.0.1 — 2026-10-02
 
