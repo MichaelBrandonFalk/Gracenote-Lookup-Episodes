@@ -24,3 +24,5 @@ The ZIP's bundle filename was versioned through 2.0.2. Sweet Suite 1.4.12 discov
 The app remains ad-hoc signed and unnotarized. Sweet Suite verifies the archive and code signature and applies the normal internet-download quarantine marker. No quarantine removal, trust-database change, Gatekeeper disablement or automatic approval is part of this integration.
 
 Package self-tests exercise the real frozen executable offscreen with synthetic CSV/XLSX inputs and a synthetic credential store. They do not demonstrate Finder launch approval, native Keychain access after an upgrade, or a signed-in Gracenote/Chrome lookup. Those require a person to complete macOS and Gracenote approval steps.
+
+To exercise the actual Suite reader/installer on macOS without changing real installations: `node scripts/check_sweet_suite_install.cjs /path/to/Mikeys-Sweet-Suite output/sweet-suite-release.json /path/to/new.zip /path/to/previous.zip`. It uses temporary Applications folders, checks fresh installation and legacy-path replacement, confirms quarantine is retained, emits a JSON report and removes the test bundles. It never launches a quarantined app or reads actual user credentials.
