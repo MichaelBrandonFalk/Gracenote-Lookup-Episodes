@@ -4,6 +4,11 @@ on:
     branches: [main]
     paths: ['docs/**', '.github/workflows/pages.yml']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_tag:
+        type: string
+        default: latest
 permissions:
   contents: read
   pages: write
@@ -13,12 +18,21 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    runs-on: ubuntu-24.04
+    runs-on: macos-15
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify public release and generate Sweet Suite manifest
+        env:
+          REQUESTED_RELEASE: ${{ inputs.release_tag || 'latest' }}
+        run: python scripts/sweet_suite_manifest.py --release "$REQUESTED_RELEASE" --output docs/sweet-suite-release.json
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
