@@ -12,6 +12,7 @@ import stat
 import subprocess
 import tempfile
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 import zipfile
 
 REPO = 'MichaelBrandonFalk/Gracenote-Lookup-Episodes'
@@ -43,6 +44,19 @@ def fetch_json(url, directory):
     target = Path(directory) / 'response.json'
     download(url, target, 2 * 1024 * 1024)
     return json.loads(target.read_bytes())
+
+
+def public_latest_version():
+    # Public Actions runner addresses can exhaust anonymous API quotas.
+    # GitHub's public latest-release redirect does not need the API or a token.
+    request = Request(f'https://github.com/{REPO}/releases/latest', method='HEAD',
+                      headers={'User-Agent': 'Gracenote-Sweet-Suite-Release-Verifier'})
+    with urlopen(request, timeout=60) as response:
+        prefix = f'https://github.com/{REPO}/releases/tag/v'
+        require(response.url.startswith(prefix), 'Unexpected latest release redirect')
+        version = response.url[len(prefix):]
+        require(VERSION.fullmatch(version), 'Latest public release version is invalid')
+        return version
 
 
 def release_version(release):
@@ -164,16 +178,32 @@ def main():
             (args.release.startswith('v') and VERSION.fullmatch(args.release[1:])), 'Invalid release selector')
     with tempfile.TemporaryDirectory(prefix='gracenote-suite-') as directory:
         api = f'https://api.github.com/repos/{REPO}/releases/'
-        release = fetch_json(api + 'latest', directory)
-        if args.release != 'latest':
-            requested = fetch_json(api + 'tags/' + args.release, directory)
-            # A delayed older workflow must not roll back a newer public feed.
-            release = max([release, requested], key=lambda r: tuple(map(int, release_version(r).split('.'))))
-        version = release_version(release)
-        metadata_asset = release_asset(release, f'release_v{version}.json', version)
-        metadata = fetch_json(metadata_asset['browser_download_url'], directory)
+        try:
+            release = fetch_json(api + 'latest', directory)
+            if args.release != 'latest':
+                requested = fetch_json(api + 'tags/' + args.release, directory)
+                # A delayed older workflow must not roll back a newer public feed.
+                release = max([release, requested], key=lambda r: tuple(map(int, release_version(r).split('.'))))
+            version = release_version(release)
+        except HTTPError as exc:
+            if exc.code not in (403, 429):
+                raise
+            version = public_latest_version()
+            if args.release != 'latest':
+                version = max([version, args.release[1:]], key=lambda v: tuple(map(int, v.split('.'))))
+            release = None
+            print('Anonymous API unavailable; verifying direct public release assets instead.')
+        metadata_url = asset_url(version, f'release_v{version}.json')
+        if release is not None:
+            metadata_url = release_asset(release, f'release_v{version}.json', version)['browser_download_url']
+        metadata = fetch_json(metadata_url, directory)
         validate_metadata(metadata, version)
-        published_asset = release_asset(release, metadata['filename'], version)
+        published_asset = (release_asset(release, metadata['filename'], version) if release is not None
+                           else {'size': metadata['size_bytes']})
+        checksum_file = Path(directory) / 'published.sha256'
+        download(asset_url(version, metadata['filename'] + '.sha256'), checksum_file, 1024)
+        require(checksum_file.read_text().split() == [metadata['sha256'], metadata['filename']],
+                'Published checksum file does not match release metadata')
         archive = Path(directory) / metadata['filename']
         download(metadata['download_url'], archive)
         bundle, digest = verify_zip(archive, metadata, version, published_asset)
