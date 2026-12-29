@@ -148,6 +148,7 @@ def atomic_json(target, value):
             stream.write('\n')
             stream.flush()
             os.fsync(stream.fileno())
+        os.chmod(temporary, 0o644)
         os.replace(temporary, target)
     finally:
         if temporary and os.path.exists(temporary):

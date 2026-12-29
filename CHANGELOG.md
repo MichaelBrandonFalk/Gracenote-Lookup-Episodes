@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.3 — 2026-12-28
+## 2.0.3 — 2026-12-29
 
 - Add Sweet Suite's schema-version-1 feed at `sweet-suite-release.json` beside the download page, with stable app ID `gracenote-episode-lookup`.
 - Generate the feed from public release metadata after downloading the exact versioned ZIP and verifying SHA-256, published size/digest, packaged version, bundle identity, macOS minimum, arm64 executable and code signature. Verification failures preserve the previous Pages deployment.
