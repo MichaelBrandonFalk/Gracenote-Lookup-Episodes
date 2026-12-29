@@ -27,8 +27,7 @@ jobs:
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          APP_VERSION=$(python -c 'from gracenote_lookup import __version__; print(__version__)')
-          "dist/Gracenote Episode Lookup v$APP_VERSION.app/Contents/MacOS/Gracenote Episode Lookup v$APP_VERSION" --self-test build/ui-check.png
+          "dist/Gracenote Episode Lookup.app/Contents/MacOS/Gracenote Episode Lookup" --self-test build/ui-check.png
       - uses: actions/upload-artifact@v4
         with:
           name: release-assets
@@ -55,3 +54,12 @@ jobs:
             exit 1
           fi
           gh release create "$RELEASE_TAG" downloads/* --verify-tag --generate-notes --title "Gracenote Episode Lookup $RELEASE_TAG"
+  sweet-suite:
+    needs: publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/pages.yml
+    with:
+      release_tag: ${{ github.ref_name }}

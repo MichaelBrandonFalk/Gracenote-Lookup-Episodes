@@ -4,11 +4,11 @@ Every published build uses a new `MAJOR.MINOR.PATCH` version. Published releases
 
 ## Prepare a version
 
-1. Run `python scripts/set_version.py 2.0.1` (replace the example with the next version).
+1. Run `python scripts/set_version.py 2.0.3` (replace the example with the next version).
 2. Add release notes to `CHANGELOG.md`.
 3. Run `python -m unittest discover -s tests -v` in the project environment.
 4. Review and merge the source changes into `main`.
-5. Tag that exact commit with `git tag -a v2.0.1 -m "Release v2.0.1"`, then push the tag.
+5. Tag that exact commit with `git tag -a v2.0.3 -m "Release v2.0.3"`, then push the tag.
 
 ## Build and publish
 
@@ -19,6 +19,12 @@ Each release includes:
 - `Gracenote_Episode_Lookup_vVERSION_macOS_arm64.zip`
 - The corresponding SHA-256 checksum file.
 - `release_vVERSION.json`, containing the same version, tag, filename, platform, architecture, checksum, size, and download URL.
+
+From 2.0.3 onward, the ZIP contains `Gracenote Episode Lookup.app` with stable display/bundle name and ID `com.michaelbrandonfalk.gracenote-episode-lookup`. Only its version metadata changes between releases. The metadata JSON also records `bundle_name` and `bundle_id`.
+
+After publishing, the release calls the Pages workflow. On a macOS runner, `scripts/sweet_suite_manifest.py` downloads public release metadata and its exact versioned ZIP without authentication. It verifies the checksum, size, GitHub asset digest when supplied, archive layout, bundle version/ID/name, macOS 13 minimum, arm64 executable and code signature before writing `docs/sweet-suite-release.json` into the Pages artifact. The feed is generated rather than committed. A failure prevents a Pages upload/deployment, leaving the prior feed intact. Every ordinary Pages deployment uses the same verification, so it cannot erase the feed. A delayed release job selects the newer of its requested tag and GitHub's latest release.
+
+To verify manually on macOS: `python scripts/sweet_suite_manifest.py --release latest --output output/sweet-suite-release.json`. Do not hand-edit checksums or publish a feed pointing at an unverified download. Neither the verifier nor the build removes quarantine or changes macOS trust settings.
 
 The public download page reads GitHub's published release list. Its current-version button and previous-version list update automatically after a release is published. A fallback link opens GitHub Releases if the API is unavailable.
 

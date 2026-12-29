@@ -13,7 +13,7 @@ The current app is ad-hoc signed, not Apple notarized. macOS may ask you to allo
 
 ## Use the app
 
-1. Download the ZIP, unzip it, and open **Gracenote Episode Lookup v2.0.2.app**.
+1. Download the versioned ZIP, unzip it, and open **Gracenote Episode Lookup.app**. Its installed metadata and window title show the release version.
 2. Choose an avails `.xlsx` workbook or episode `.csv` and a different output location of the same file type.
 3. Click **Start lookup** and sign in in Chrome. The app detects successful sign-in and clicks **Programs** automatically, even if Gracenote lands on Schedules.
 4. When multiple programs share a title, select the correct movie or series in Chrome and continue, or skip it.
@@ -86,6 +86,8 @@ The original launcher `gracenote_lookup_O.py` remains available for the command-
 ## Releases
 
 The version in `gracenote_lookup/__init__.py` controls the window title, package metadata, macOS bundle version, ZIP filename, release manifest, and GitHub tag. See [release process](docs/release_process.md). The download page reads published GitHub Releases, so new versions appear there automatically and older releases remain accessible.
+
+[Sweet Suite integration](docs/sweet_suite_integration.md) uses the stable app ID `gracenote-episode-lookup` and the [verified release manifest](https://michaelbrandonfalk.github.io/Gracenote-Lookup-Episodes/sweet-suite-release.json). macOS bundle ID and local Keychain identifiers are preserved across upgrades.
 
 ## Validation
 
