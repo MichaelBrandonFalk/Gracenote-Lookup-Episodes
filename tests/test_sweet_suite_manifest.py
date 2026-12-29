@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
+from urllib.error import HTTPError
 
 from scripts.sweet_suite_manifest import (APP_ID, BUNDLE_ID, NAME, asset_url, main,
                                           suite_manifest, validate_metadata, verify_zip)
@@ -88,13 +89,31 @@ class SweetSuiteManifestTests(unittest.TestCase):
             dict(name=f'release_v{self.version}.json', browser_download_url=asset_url(self.version, f'release_v{self.version}.json')),
             dict(name=self.metadata['filename'], browser_download_url=self.metadata['download_url'], **self.asset)])
         def bad_download(url, target, *args):
-            Path(target).write_bytes(b'corrupt public zip')
+            Path(target).write_bytes((self.metadata['sha256'] + '  ' + self.metadata['filename']).encode()
+                                     if url.endswith('.sha256') else b'corrupt public zip')
         with patch('sys.argv', ['sweet_suite_manifest.py', '--output', str(output)]):
             with patch('scripts.sweet_suite_manifest.fetch_json', side_effect=[release, self.metadata]):
                 with patch('scripts.sweet_suite_manifest.download', side_effect=bad_download):
                     with self.assertRaisesRegex(ValueError, 'checksum'):
                         main()
         self.assertEqual(output.read_text(), 'previous verified manifest')
+
+    def test_rate_limited_api_still_verifies_direct_public_assets(self):
+        output = Path(self.temp.name) / 'suite.json'
+        def copy_download(url, target, *args):
+            if url.endswith('.sha256'):
+                Path(target).write_text(self.metadata['sha256'] + '  ' + self.metadata['filename'])
+            else:
+                Path(target).write_bytes(self.archive.read_bytes())
+        error = HTTPError('https://api.github.com', 403, 'rate limit', {}, None)
+        with patch('sys.argv', ['sweet_suite_manifest.py', '--output', str(output)]):
+            with patch('scripts.sweet_suite_manifest.fetch_json', side_effect=[error, self.metadata]):
+                with patch('scripts.sweet_suite_manifest.public_latest_version', return_value=self.version):
+                    with patch('scripts.sweet_suite_manifest.download', side_effect=copy_download):
+                        with patch('scripts.sweet_suite_manifest.verify_native') as native:
+                            main()
+        native.assert_called_once()
+        self.assertEqual(json.loads(output.read_text())['downloads'][0]['sha256'], self.metadata['sha256'])
 
     def test_upgrade_keeps_existing_keychain_namespace(self):
         from gracenote_lookup.credentials import ACCOUNT, SERVICE
