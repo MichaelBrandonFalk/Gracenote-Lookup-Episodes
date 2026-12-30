@@ -15,11 +15,15 @@ async function main() {
     'Usage: node scripts/check_sweet_suite_install.cjs SUITE_ROOT MANIFEST NEW_ZIP PREVIOUS_ZIP');
   const { installMacRelease } = require(path.join(suiteRoot, 'desktop/install.cjs'));
   const { readMacBundle, matchInventory } = require(path.join(suiteRoot, 'desktop/discovery.cjs'));
-  const { projectRelease, releaseForApp } = require(path.join(suiteRoot, 'desktop/releases.cjs'));
+  const { releaseSources, projectRelease, releaseForApp } = require(path.join(suiteRoot, 'desktop/releases.cjs'));
   const catalog = require(path.join(suiteRoot, 'desktop/catalog.json'));
   const suiteVersion = require(path.join(suiteRoot, 'desktop/package.json')).version;
   const entry = catalog.find(e => e.id === 'gracenote-episode-lookup');
+  assert.ok(entry && typeof releaseSources === 'function' && releaseSources(catalog).includes(entry),
+    'The bundled Suite catalog/update scan must include Gracenote; upgrade to Suite 1.4.13 or newer');
   assert.equal(entry.name, 'Gracenote Episode Lookup');
+  assert.equal(entry.macBundleId, 'com.michaelbrandonfalk.gracenote-episode-lookup');
+  assert.equal(entry.manifestRequired, true);
   const manifest = JSON.parse(await fs.readFile(manifestFile, 'utf8'));
   const release = await projectRelease(entry, 'mac', 'arm64', async url => {
     assert.equal(String(url), new URL('sweet-suite-release.json', entry.site).href);
