@@ -28,6 +28,8 @@ To verify manually on macOS: `python scripts/sweet_suite_manifest.py --release l
 
 If anonymous GitHub API access is rate limited, the verifier discovers the version through GitHub's public latest-release redirect and uses the direct release assets. It also compares the published `.sha256` sidecar with release metadata before checking the ZIP bytes and native identity/signature. No API token is sent to asset-download hosts.
 
+The `github-pages` environment permits only `main`. The release workflow requests and waits for a Pages workflow run on `main`, passing its public release tag; it does not deploy directly from the tag or relax environment protection. To repair/recheck an existing release without rebuilding or replacing assets, dispatch **Versioned macOS release** on `main` with `release_tag=v2.0.3`. That mode skips packaging/publication and runs only the verified manifest deployment.
+
 The public download page reads GitHub's published release list. Its current-version button and previous-version list update automatically after a release is published. A fallback link opens GitHub Releases if the API is unavailable.
 
 For a local build, use `python scripts/build_app.py` with official python.org Python. The builder rejects Python libraries whose native minimum macOS exceeds 13.0; a recently compiled pyenv runtime can require a newer OS even when Info.plist says 13.0. It also refuses to overwrite an existing versioned ZIP. A first release prepared locally may be uploaded with `gh release create ... --verify-tag` using the ZIP, checksum, and manifest from the same build.

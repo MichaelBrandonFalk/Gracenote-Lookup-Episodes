@@ -3,6 +3,10 @@ on:
   push:
     tags: ['v*.*.*']
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing published tag for manifest-only repair (for example v2.0.3)
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -56,10 +60,21 @@ jobs:
           gh release create "$RELEASE_TAG" downloads/* --verify-tag --generate-notes --title "Gracenote Episode Lookup $RELEASE_TAG"
   sweet-suite:
     needs: publish
+    if: always() && (needs.publish.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != ''))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/pages.yml
-    with:
-      release_tag: ${{ github.ref_name }}
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Publish verified manifest through the main-only Pages environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: python scripts/publish_suite_pages.py --release "$RELEASE_TAG"
